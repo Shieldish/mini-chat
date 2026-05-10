@@ -98,12 +98,18 @@ io.on('connection', socket => {
   };
   online.set(socket.id, user);
 
+  // Personal inbox channel — receives DM deliveries regardless of current room
+  socket.join('user:' + user.id);
+
   // ── join-room ──
   socket.on('join-room', async rawRoom => {
     const prev = user.room;
     if (prev) {
       socket.leave(prev);
-      io.to(prev).emit('user-left', { user, roomUsers: getRoomOnline(prev) });
+      // Don't broadcast user-left for DM rooms — they're private
+      if (!prev.startsWith('dm:')) {
+        io.to(prev).emit('user-left', { user, roomUsers: getRoomOnline(prev) });
+      }
     }
 
     const room = (rawRoom || '').trim() || 'General';
@@ -112,7 +118,11 @@ io.on('connection', socket => {
 
     const history = await getRoomHistory(room);
     socket.emit('room-history', { room, messages: history, roomUsers: getRoomOnline(room) });
-    io.to(room).emit('user-joined', { user, roomUsers: getRoomOnline(room) });
+
+    // Don't broadcast user-joined for DM rooms
+    if (!room.startsWith('dm:')) {
+      io.to(room).emit('user-joined', { user, roomUsers: getRoomOnline(room) });
+    }
   });
 
   // ── message ──
@@ -137,7 +147,16 @@ io.on('connection', socket => {
     };
 
     await pushMessage(user.room, msg);
-    io.to(user.room).emit('message', msg);
+
+    if (user.room.startsWith('dm:')) {
+      // Deliver to both participants' personal channels so the recipient
+      // receives it even if they haven't opened the DM conversation yet
+      const [, uid1, uid2] = user.room.split(':');
+      io.to('user:' + uid1).emit('message', msg);
+      io.to('user:' + uid2).emit('message', msg);
+    } else {
+      io.to(user.room).emit('message', msg);
+    }
   });
 
   // ── typing ──
@@ -148,7 +167,9 @@ io.on('connection', socket => {
 
   // ── disconnect ──
   socket.on('disconnect', () => {
-    if (user.room) io.to(user.room).emit('user-left', { user, roomUsers: getRoomOnline(user.room) });
+    if (user.room && !user.room.startsWith('dm:')) {
+      io.to(user.room).emit('user-left', { user, roomUsers: getRoomOnline(user.room) });
+    }
     online.delete(socket.id);
   });
 });

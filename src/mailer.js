@@ -14,7 +14,8 @@ const BASE = process.env.APP_URL   || 'http://localhost:3000';
 
 async function sendVerification(email, token) {
   const link = `${BASE}/auth/verify/${token}`;
-  await transporter.sendMail({
+  try {
+    await transporter.sendMail({
     from:    FROM,
     to:      email,
     subject: 'Verify your MiniChat account',
@@ -29,11 +30,17 @@ async function sendVerification(email, token) {
       </div>`,
     text: `Verify your MiniChat account: ${link}`,
   });
+    console.log('[sendVerification] Email sent to:', email);
+  } catch (err) {
+    console.error('[sendVerification] Error:', err.message);
+    throw err;
+  }
 }
 
 async function sendPasswordReset(email, token) {
   const link = `${BASE}/auth/reset/${token}`;
-  await transporter.sendMail({
+  try {
+    await transporter.sendMail({
     from:    FROM,
     to:      email,
     subject: 'Reset your MiniChat password',
@@ -48,6 +55,11 @@ async function sendPasswordReset(email, token) {
       </div>`,
     text: `Reset your MiniChat password: ${link}`,
   });
+    console.log('[sendPasswordReset] Email sent to:', email);
+  } catch (err) {
+    console.error('[sendPasswordReset] Error:', err.message);
+    throw err;
+  }
 }
 
 module.exports = { sendVerification, sendPasswordReset };

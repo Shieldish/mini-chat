@@ -2,20 +2,24 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>MiniChat</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body class="chat-page">
 
+<!-- Mobile sidebar backdrop -->
+<div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
 <!-- SIDEBAR -->
-<aside class="sidebar">
+<aside class="sidebar" id="sidebar">
   <div class="sidebar-header">
-    <div class="logo">💬 MiniChat</div>
+    <div class="logo-row">
+      <div class="logo">💬 MiniChat</div>
+      <button class="sidebar-close" id="sidebarClose" aria-label="Close menu">✕</button>
+    </div>
     <div class="me-badge">
-      <div class="avatar" id="myAvatar">
-        <%= user.username.slice(0,2).toUpperCase() %>
-      </div>
+      <div class="avatar" id="myAvatar"><%= user.username.slice(0,2).toUpperCase() %></div>
       <div class="me-info">
         <span class="me-name"><%= user.username %></span>
         <span class="me-email"><%= user.email %></span>
@@ -23,20 +27,27 @@
     </div>
   </div>
 
-  <div class="section-title">Rooms</div>
-  <ul class="room-list" id="roomList">
-    <li class="room-item active" data-room="General"><span class="room-hash">#</span> General</li>
-    <li class="room-item" data-room="Random"><span class="room-hash">#</span> Random</li>
-    <li class="room-item" data-room="Media"><span class="room-hash">#</span> Media</li>
-  </ul>
+  <div class="sidebar-scroll">
+    <div class="section-title">Rooms</div>
+    <ul class="room-list" id="roomList">
+      <li class="room-item active" data-room="General"><span class="room-hash">#</span> General</li>
+      <li class="room-item" data-room="Random"><span class="room-hash">#</span> Random</li>
+      <li class="room-item" data-room="Media"><span class="room-hash">#</span> Media</li>
+    </ul>
 
-  <div class="room-create">
-    <input type="text" id="newRoomInput" placeholder="New room…" maxlength="30">
-    <button id="createRoomBtn" title="Create">+</button>
+    <div class="room-create">
+      <input type="text" id="newRoomInput" placeholder="New room…" maxlength="30">
+      <button id="createRoomBtn" title="Create">+</button>
+    </div>
+
+    <div class="section-title" style="margin-top:10px">Direct Messages</div>
+    <ul class="dm-list" id="dmList">
+      <li class="dm-empty" id="dmEmpty">Click a user below to DM</li>
+    </ul>
+
+    <div class="section-title" style="margin-top:10px">Online</div>
+    <ul class="user-list" id="userList"></ul>
   </div>
-
-  <div class="section-title" style="margin-top:14px">Online</div>
-  <ul class="user-list" id="userList"></ul>
 
   <div class="sidebar-footer">
     <a href="/auth/logout" class="btn-logout">Logout</a>
@@ -45,15 +56,19 @@
 
 <!-- MAIN CHAT -->
 <main class="chat-main">
-  <div class="chat-header">
-    <span id="roomTitle"># General</span>
+  <div class="chat-header" id="chatHeader">
+    <div class="header-left">
+      <button class="hamburger" id="sidebarToggle" aria-label="Open menu">
+        <span></span><span></span><span></span>
+      </button>
+      <span id="roomTitle"># General</span>
+    </div>
     <div class="header-actions">
       <span class="member-count" id="memberCount">0 members</span>
       <button class="mute-btn" id="muteBtn" title="Mute notifications">🔔</button>
     </div>
   </div>
 
-  <!-- Toast container -->
   <div id="toastContainer"></div>
 
   <div class="messages" id="messages"></div>
@@ -73,9 +88,9 @@
       <button class="media-btn" id="recordBtn" title="Record voice">🎤</button>
     </div>
     <div class="text-input-wrap">
-      <textarea id="msgInput" placeholder="Type a message… (Enter to send)" rows="1" maxlength="4000"></textarea>
+      <textarea id="msgInput" placeholder="Message…" rows="1" maxlength="4000"></textarea>
     </div>
-    <button class="send-btn" id="sendBtn">Send</button>
+    <button class="send-btn" id="sendBtn">➤</button>
   </div>
 
   <div class="upload-overlay" id="uploadOverlay" style="display:none">
