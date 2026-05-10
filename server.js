@@ -9,7 +9,7 @@ const RedisStore = require('connect-redis').default;
 const { v4: uuidv4 } = require('uuid');
 const fs        = require('fs');
 
-const { redis, pushMessage, getRoomHistory } = require('./src/redis');
+const { redis, pushMessage, getRoomHistory, deleteMessage } = require('./src/redis');
 const authRouter   = require('./routes/auth');
 const uploadRouter = require('./routes/upload');
 
@@ -83,6 +83,19 @@ function getRoomOnline(room) {
   return [...online.values()].filter(u => u.room === room);
 }
 
+// All connected users, deduplicated by user.id (multiple tabs = one entry)
+function getAllOnline() {
+  const seen = new Set();
+  return [...online.values()].filter(u => {
+    if (seen.has(u.id)) return false;
+    seen.add(u.id); return true;
+  });
+}
+
+function broadcastOnlineList() {
+  io.emit('online-users', getAllOnline());
+}
+
 // ── Socket.io ─────────────────────────────────────────
 io.on('connection', socket => {
   const sess = socket.request.session;
@@ -100,6 +113,9 @@ io.on('connection', socket => {
 
   // Personal inbox channel — receives DM deliveries regardless of current room
   socket.join('user:' + user.id);
+
+  // Tell everyone this user came online
+  broadcastOnlineList();
 
   // ── join-room ──
   socket.on('join-room', async rawRoom => {
@@ -135,6 +151,13 @@ io.on('connection', socket => {
       content:   data.content,
       filename:  data.filename  || null,
       filesize:  data.filesize  || null,
+      // Reply quote — only carry safe fields
+      replyTo:   data.replyTo ? {
+        id:       data.replyTo.id,
+        username: data.replyTo.username,
+        content:  data.replyTo.content,
+        type:     data.replyTo.type,
+      } : null,
       sender: {
         id:       user.id,
         username: user.username,
@@ -159,6 +182,27 @@ io.on('connection', socket => {
     }
   });
 
+  // ── delete-msg ──
+  socket.on('delete-msg', async ({ msgId, room }) => {
+    if (!room || !msgId) return;
+    // Fetch the message first to verify ownership
+    const history = await getRoomHistory(room);
+    const msg = history.find(m => m.id === msgId);
+    if (!msg || msg.sender.id !== user.id) return; // only owner can delete
+
+    const tombstone = await deleteMessage(room, msgId);
+    if (!tombstone) return;
+
+    // Deliver to both sides of a DM, or the whole room
+    if (room.startsWith('dm:')) {
+      const [, uid1, uid2] = room.split(':');
+      io.to('user:' + uid1).emit('msg-deleted', { msgId, room });
+      io.to('user:' + uid2).emit('msg-deleted', { msgId, room });
+    } else {
+      io.to(room).emit('msg-deleted', { msgId, room });
+    }
+  });
+
   // ── typing ──
   socket.on('typing', isTyping => {
     if (!user.room) return;
@@ -171,6 +215,7 @@ io.on('connection', socket => {
       io.to(user.room).emit('user-left', { user, roomUsers: getRoomOnline(user.room) });
     }
     online.delete(socket.id);
+    broadcastOnlineList();
   });
 });
 

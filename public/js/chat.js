@@ -22,6 +22,7 @@ const createRoomBtn  = document.getElementById('createRoomBtn');
 const imgInput       = document.getElementById('imgInput');
 const audioInput     = document.getElementById('audioInput');
 const videoInput     = document.getElementById('videoInput');
+const pdfInput       = document.getElementById('pdfInput');
 const recordBtn      = document.getElementById('recordBtn');
 const uploadOverlay  = document.getElementById('uploadOverlay');
 const uploadLabel    = document.getElementById('uploadLabel');
@@ -43,6 +44,8 @@ const typersSet    = new Set();
 const dmRooms      = new Map();
 // Unread DM counts: targetUserId → count
 const dmUnread     = new Map();
+// Unread room message counts: roomName → count
+const roomUnread   = new Map();
 
 // ── Audio context ──
 let audioCtx = null;
@@ -160,7 +163,24 @@ function switchToRoom(room) {
   document.querySelectorAll('.room-item').forEach(li => li.classList.toggle('active', li.dataset.room === room));
   document.querySelectorAll('.dm-item').forEach(li => li.classList.remove('active'));
   messagesEl.innerHTML = '';
+  // Clear unread badge for this room
+  clearRoomBadge(room);
   socket.emit('join-room', room);
+}
+
+function clearRoomBadge(room) {
+  roomUnread.delete(room);
+  const badge = document.getElementById('rbadge-' + room);
+  if (badge) { badge.textContent = ''; badge.classList.remove('visible'); }
+}
+
+function incrementRoomBadge(room) {
+  const count = (roomUnread.get(room) || 0) + 1;
+  roomUnread.set(room, count);
+  let badge = document.getElementById('rbadge-' + room);
+  if (!badge) return; // dynamically-created rooms handled below
+  badge.textContent = count > 99 ? '99+' : count;
+  badge.classList.add('visible');
 }
 
 function addRoomToList(name) {
@@ -168,7 +188,8 @@ function addRoomToList(name) {
   const li = document.createElement('li');
   li.className = 'room-item';
   li.dataset.room = name;
-  li.innerHTML = `<span class="room-hash">#</span> ${escHtml(name)}`;
+  const safeId = name.replace(/[^a-zA-Z0-9_-]/g, '_');
+  li.innerHTML = `<span class="room-hash">#</span><span class="room-label">${escHtml(name)}</span><span class="room-badge" id="rbadge-${safeId}"></span>`;
   roomList.appendChild(li);
 }
 
@@ -229,7 +250,7 @@ socket.on('room-history', ({ room, messages, roomUsers }) => {
   if (room !== currentRoom) return;
   messagesEl.innerHTML = '';
   messages.forEach(m => appendMessage(m, false));
-  if (!currentDmUser) renderUsers(roomUsers);
+  renderRoomMeta(roomUsers);
   scrollBottom();
 });
 
@@ -241,46 +262,50 @@ socket.on('message', msg => {
     appendMessage(msg, true);
     scrollBottom();
     if (!isMine) {
-      if (msg.room.startsWith('dm:')) { soundDm(); }
-      else { soundReceive(); }
+      msg.room.startsWith('dm:') ? soundDm() : soundReceive();
       showToast(msg);
-      notify(`${msg.sender.username}`, msg.type === 'text' ? msg.content : `sent a ${msg.type}`);
+      notify(msg.sender.username, msg.type === 'text' ? msg.content : `sent a ${msg.type}`);
     }
     return;
   }
 
-  // DM in background — increment unread badge
-  if (!isMine && msg.room.startsWith('dm:')) {
-    // Find the sender's id from the dm room key
+  if (isMine) return; // own messages in other rooms — ignore
+
+  // DM in background
+  if (msg.room.startsWith('dm:')) {
     const parts = msg.room.replace('dm:', '').split(':');
     const senderId = parts.find(p => p !== ME.id);
     if (senderId) {
       const count = (dmUnread.get(senderId) || 0) + 1;
       dmUnread.set(senderId, count);
-
-      // Ensure DM entry exists
       if (!dmRooms.has(senderId)) {
         dmRooms.set(senderId, msg.room);
         addDmToList(msg.sender);
       }
       const badge = document.getElementById(`dmbadge-${senderId}`);
-      if (badge) { badge.textContent = count; badge.classList.add('visible'); }
-
+      if (badge) { badge.textContent = count > 99 ? '99+' : count; badge.classList.add('visible'); }
       soundDm();
       showToast(msg);
       notify(`DM from ${msg.sender.username}`, msg.type === 'text' ? msg.content : `sent a ${msg.type}`);
     }
+    return;
   }
+
+  // Regular room in background — increment badge
+  incrementRoomBadge(msg.room);
+  soundReceive();
+  showToast(msg);
+  notify(`#${msg.room} — ${msg.sender.username}`, msg.type === 'text' ? msg.content : `sent a ${msg.type}`);
 });
 
 socket.on('user-joined', ({ user, roomUsers }) => {
-  if (!currentDmUser) renderUsers(roomUsers);
+  renderRoomMeta(roomUsers);
   if (!currentRoom.startsWith('dm:')) appendSystem(`${escHtml(user.username)} joined`);
   soundJoin();
 });
 
 socket.on('user-left', ({ user, roomUsers }) => {
-  if (!currentDmUser) renderUsers(roomUsers);
+  renderRoomMeta(roomUsers);
   typersSet.delete(user.username); updateTypingBar();
   if (!currentRoom.startsWith('dm:')) appendSystem(`${escHtml(user.username)} left`);
 });
@@ -290,6 +315,50 @@ socket.on('typing', ({ username, isTyping }) => {
   else          typersSet.delete(username);
   updateTypingBar();
 });
+
+socket.on('msg-deleted', ({ msgId, room }) => {
+  if (room !== currentRoom) return;
+  const el = document.querySelector(`.msg-group[data-id="${msgId}"]`);
+  if (el) {
+    el.classList.add('msg-deleted');
+    el.querySelector('.msg-body').innerHTML =
+      '<div class="msg-deleted-text">🚫 Message deleted</div>';
+    el.removeAttribute('data-id'); // prevent double-delete
+  }
+});
+
+// ── Reply state ──
+let replyingTo = null; // { id, username, content, type }
+const replyBar = (() => {
+  const bar = document.createElement('div');
+  bar.className = 'reply-bar';
+  bar.style.display = 'none';
+  bar.innerHTML = `
+    <span class="reply-bar-icon">↩</span>
+    <div class="reply-bar-body">
+      <span class="reply-bar-name"></span>
+      <span class="reply-bar-preview"></span>
+    </div>
+    <button class="reply-bar-cancel" title="Cancel">✕</button>`;
+  bar.querySelector('.reply-bar-cancel').addEventListener('click', cancelReply);
+  // Insert before the input area
+  document.querySelector('.input-area').before(bar);
+  return bar;
+})();
+
+function setReply(msg) {
+  replyingTo = msg;
+  replyBar.querySelector('.reply-bar-name').textContent  = msg.username;
+  replyBar.querySelector('.reply-bar-preview').textContent =
+    msg.type === 'text' ? msg.content.slice(0, 80) : `[${msg.type}]`;
+  replyBar.style.display = 'flex';
+  msgInput.focus();
+}
+
+function cancelReply() {
+  replyingTo = null;
+  replyBar.style.display = 'none';
+}
 
 // ── Typing bar ──
 function updateTypingBar() {
@@ -303,10 +372,36 @@ function updateTypingBar() {
 
 // ── Render helpers ──
 function appendMessage(msg, animate) {
+  if (msg.deleted) {
+    const div = document.createElement('div');
+    div.className = 'msg-group msg-deleted';
+    div.innerHTML = `
+      <div class="avatar sm" style="background:${msg.sender.color}">${escHtml(msg.sender.initials)}</div>
+      <div class="msg-body"><div class="msg-deleted-text">🚫 Message deleted</div></div>`;
+    messagesEl.appendChild(div);
+    return;
+  }
+
   const div = document.createElement('div');
   div.className = 'msg-group' + (animate ? ' msg-in' : '');
+  div.dataset.id = msg.id;
   const time = new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const isMine = msg.sender.id === ME.id;
 
+  // Reply quote
+  let replyQuote = '';
+  if (msg.replyTo) {
+    const preview = msg.replyTo.type === 'text'
+      ? escHtml(msg.replyTo.content.slice(0, 80))
+      : `[${msg.replyTo.type}]`;
+    replyQuote = `
+      <div class="msg-reply-quote" data-reply-id="${msg.replyTo.id}">
+        <span class="msg-reply-name">${escHtml(msg.replyTo.username)}</span>
+        <span class="msg-reply-preview">${preview}</span>
+      </div>`;
+  }
+
+  // Message content
   let content = '';
   if (msg.type === 'text') {
     content = `<div class="msg-text">${escHtml(msg.content)}</div>`;
@@ -316,21 +411,79 @@ function appendMessage(msg, animate) {
     content = `<audio class="msg-audio" src="${msg.content}" controls preload="none"></audio>`;
   } else if (msg.type === 'video') {
     content = `<video class="msg-video" src="${msg.content}" controls preload="none"></video>`;
+  } else if (msg.type === 'pdf') {
+    content = `
+      <div class="msg-pdf">
+        <div class="msg-pdf-header">
+          <span>📄 ${escHtml(msg.filename || 'document.pdf')}</span>
+          <span style="color:var(--muted)">${formatSize(msg.filesize || 0)}</span>
+          <a href="${msg.content}" target="_blank" download class="msg-pdf-dl">⬇ Download</a>
+        </div>
+        <iframe class="msg-pdf-frame" src="${msg.content}" loading="lazy"></iframe>
+      </div>`;
   } else {
     content = `<a class="msg-file" href="${msg.content}" target="_blank" download>📎 <span class="msg-file-name">${escHtml(msg.filename || 'file')}</span> <span style="color:var(--muted);flex-shrink:0">${formatSize(msg.filesize || 0)}</span></a>`;
   }
 
+  // Action toolbar — reply always, delete only for own messages
+  const deleteBtn = isMine
+    ? `<button class="msg-action-btn msg-delete-btn" title="Delete" data-id="${msg.id}">🗑</button>`
+    : '';
+  const replyPreview = msg.type === 'text' ? msg.content : `[${msg.type}]`;
+
   div.innerHTML = `
     <div class="avatar sm" style="background:${msg.sender.color}">${escHtml(msg.sender.initials)}</div>
     <div class="msg-body">
+      ${replyQuote}
       <div class="msg-meta">
         <span class="msg-author" style="color:${msg.sender.color}">${escHtml(msg.sender.username)}</span>
         <span class="msg-time">${time}</span>
+        <span class="msg-actions">
+          <button class="msg-action-btn msg-reply-btn" title="Reply"
+            data-id="${msg.id}"
+            data-username="${escHtml(msg.sender.username)}"
+            data-content="${escHtml(replyPreview)}"
+            data-type="${msg.type}">↩</button>
+          ${deleteBtn}
+        </span>
       </div>
       ${content}
     </div>`;
   messagesEl.appendChild(div);
 }
+
+// Delegated listeners for reply / delete / scroll-to-quoted
+messagesEl.addEventListener('click', e => {
+  // Reply button
+  const replyBtn = e.target.closest('.msg-reply-btn');
+  if (replyBtn) {
+    setReply({
+      id:       replyBtn.dataset.id,
+      username: replyBtn.dataset.username,
+      content:  replyBtn.dataset.content,
+      type:     replyBtn.dataset.type,
+    });
+    return;
+  }
+
+  // Delete button
+  const delBtn = e.target.closest('.msg-delete-btn');
+  if (delBtn) {
+    socket.emit('delete-msg', { msgId: delBtn.dataset.id, room: currentRoom });
+    return;
+  }
+
+  // Click on reply quote → scroll to original message
+  const quote = e.target.closest('.msg-reply-quote');
+  if (quote) {
+    const target = messagesEl.querySelector(`.msg-group[data-id="${quote.dataset.replyId}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.add('msg-highlight');
+      setTimeout(() => target.classList.remove('msg-highlight'), 1500);
+    }
+  }
+});
 
 function appendSystem(text) {
   const div = document.createElement('div');
@@ -340,27 +493,46 @@ function appendSystem(text) {
   scrollBottom();
 }
 
-function renderUsers(users) {
-  // Always update member count and online list, regardless of current view
-  if (!currentDmUser) {
-    roomTitle.textContent   = `# ${currentRoom}`;
-    memberCount.textContent = `${users.length} member${users.length !== 1 ? 's' : ''}`;
-  }
-
-  const others = users.filter(u => u.id !== ME.id);
-  userList.innerHTML = others.map(u => `
-    <li class="user-item" onclick="handleUserClick(${JSON.stringify(u)})">
-      <span class="dot"></span>
-      <div class="avatar sm" style="background:${u.color}">${escHtml(u.initials)}</div>
-      <span>${escHtml(u.username)}</span>
-      <span class="dm-hint">💬</span>
-    </li>`).join('') || `<li style="padding:6px 14px;font-size:12px;color:var(--muted);font-style:italic">No one else online</li>`;
+// Render room member count (separate from global online list)
+function renderRoomMeta(users) {
+  if (currentDmUser) return;
+  roomTitle.textContent   = `# ${currentRoom}`;
+  memberCount.textContent = `${users.length} member${users.length !== 1 ? 's' : ''}`;
 }
 
-// Global handler so inline onclick survives innerHTML rewrite
-window.handleUserClick = function(user) {
-  openDm(user);
-};
+// Render ALL connected users in the sidebar Online list
+function renderOnlineList(users) {
+  userList.innerHTML = users.map(u => {
+    const isMe = u.id === ME.id;
+    return `<li class="user-item${isMe ? ' is-me' : ''}"
+        data-uid="${u.id}"
+        data-username="${escHtml(u.username)}"
+        data-color="${u.color}"
+        data-initials="${escHtml(u.initials)}">
+      <span class="dot"></span>
+      <div class="avatar sm" style="background:${u.color}">${escHtml(u.initials)}</div>
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(u.username)}${isMe ? ' <span style="font-size:10px;color:var(--muted)">(you)</span>' : ''}</span>
+      ${isMe ? '' : '<span class="dm-hint">💬</span>'}
+    </li>`;
+  }).join('') || `<li style="padding:6px 14px;font-size:12px;color:var(--muted);font-style:italic">No one online</li>`;
+}
+
+// Global online-users event — fires on every connect/disconnect
+socket.on('online-users', users => {
+  renderOnlineList(users);
+});
+
+// Single delegated listener — survives every innerHTML rebuild
+userList.addEventListener('click', e => {
+  const li = e.target.closest('.user-item[data-uid]');
+  if (!li || li.classList.contains('is-me')) return;
+  openDm({
+    id:       li.dataset.uid,
+    username: li.dataset.username,
+    color:    li.dataset.color,
+    initials: li.dataset.initials,
+  });
+});
 
 // ── Send text ──
 sendBtn.addEventListener('click', sendText);
@@ -371,11 +543,12 @@ msgInput.addEventListener('keydown', e => {
 function sendText() {
   const text = msgInput.value.trim();
   if (!text) return;
-  socket.emit('message', { type: 'text', content: text });
+  socket.emit('message', { type: 'text', content: text, replyTo: replyingTo });
   msgInput.value = '';
   msgInput.style.height = '';
   stopTyping();
   soundSend();
+  cancelReply();
 }
 
 // Auto-grow textarea
@@ -400,6 +573,7 @@ function stopTyping() {
 imgInput.addEventListener('change',   () => uploadFile(imgInput));
 audioInput.addEventListener('change', () => uploadFile(audioInput));
 videoInput.addEventListener('change', () => uploadFile(videoInput));
+pdfInput.addEventListener('change',   () => uploadFile(pdfInput));
 
 async function uploadFile(input) {
   const file = input.files[0];

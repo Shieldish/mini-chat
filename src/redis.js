@@ -53,9 +53,24 @@ async function getRoomHistory(room) {
   return raw.map(s => JSON.parse(s));
 }
 
+// Replace a message in the list with a tombstone {deleted:true}
+async function deleteMessage(room, msgId) {
+  const key = `room:${room}:messages`;
+  const raw = await redis.lrange(key, 0, -1);
+  for (let i = 0; i < raw.length; i++) {
+    const msg = JSON.parse(raw[i]);
+    if (msg.id === msgId) {
+      const tombstone = { ...msg, deleted: true, content: null, filename: null };
+      await redis.lset(key, i, JSON.stringify(tombstone));
+      return tombstone;
+    }
+  }
+  return null;
+}
+
 module.exports = {
   redis,
   setVerifyToken, getVerifyToken, delVerifyToken,
   setResetToken,  getResetToken,  delResetToken,
-  pushMessage, getRoomHistory,
+  pushMessage, getRoomHistory, deleteMessage,
 };

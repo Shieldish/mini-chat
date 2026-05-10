@@ -30,9 +30,9 @@
   <div class="sidebar-scroll">
     <div class="section-title">Rooms</div>
     <ul class="room-list" id="roomList">
-      <li class="room-item active" data-room="General"><span class="room-hash">#</span> General</li>
-      <li class="room-item" data-room="Random"><span class="room-hash">#</span> Random</li>
-      <li class="room-item" data-room="Media"><span class="room-hash">#</span> Media</li>
+      <li class="room-item active" data-room="General"><span class="room-hash">#</span><span class="room-label">General</span><span class="room-badge" id="rbadge-General"></span></li>
+      <li class="room-item" data-room="Random"><span class="room-hash">#</span><span class="room-label">Random</span><span class="room-badge" id="rbadge-Random"></span></li>
+      <li class="room-item" data-room="Media"><span class="room-hash">#</span><span class="room-label">Media</span><span class="room-badge" id="rbadge-Media"></span></li>
     </ul>
 
     <div class="room-create">
@@ -85,6 +85,7 @@
       <label class="media-btn" title="Image">🖼️<input type="file" id="imgInput" accept="image/*" hidden></label>
       <label class="media-btn" title="Audio">🎵<input type="file" id="audioInput" accept="audio/*" hidden></label>
       <label class="media-btn" title="Video">🎬<input type="file" id="videoInput" accept="video/*" hidden></label>
+      <label class="media-btn" title="PDF">📄<input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden></label>
       <button class="media-btn" id="recordBtn" title="Record voice">🎤</button>
     </div>
     <div class="text-input-wrap">

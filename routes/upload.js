@@ -40,14 +40,15 @@ router.post('/', requireAuth, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file received' });
 
   let type = 'file';
-  if (req.file.mimetype.startsWith('image/'))      type = 'image';
-  else if (req.file.mimetype.startsWith('audio/')) type = 'audio';
-  else if (req.file.mimetype.startsWith('video/')) type = 'video';
+  if (req.file.mimetype.startsWith('image/'))       type = 'image';
+  else if (req.file.mimetype.startsWith('audio/'))  type = 'audio';
+  else if (req.file.mimetype.startsWith('video/'))  type = 'video';
+  else if (req.file.mimetype === 'application/pdf') type = 'pdf';
 
   const subfolder = type === 'image' ? 'images'
                   : type === 'audio' ? 'audio'
                   : type === 'video' ? 'videos'
-                  : 'files';
+                  : 'files'; // pdf and other files go here
 
   res.json({
     url:  `/uploads/${subfolder}/${req.file.filename}`,
