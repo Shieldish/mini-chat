@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MiniChat – Reset Password</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="auth-page">
+  <div class="auth-card">
+    <div class="auth-logo">🔒</div>
+    <h1>New Password</h1>
+    <p class="auth-sub">Choose a strong password</p>
+
+    <% if (error) { %>
+      <div class="alert alert-error"><%= error %></div>
+    <% } %>
+
+    <form action="/auth/reset/<%= token %>" method="POST">
+      <div class="field">
+        <label for="password">New Password <span class="hint">(min 6 chars)</span></label>
+        <input type="password" id="password" name="password"
+               placeholder="••••••••" required minlength="6" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="confirm">Confirm Password</label>
+        <input type="password" id="confirm" name="confirm"
+               placeholder="••••••••" required autocomplete="new-password">
+      </div>
+      <button type="submit" class="btn-primary">Reset Password</button>
+    </form>
+  </div>
+</body>
+</html>

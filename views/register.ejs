@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MiniChat – Register</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="auth-page">
+  <div class="auth-card">
+    <div class="auth-logo">💬</div>
+    <h1>Create Account</h1>
+    <p class="auth-sub">Join MiniChat — it's free</p>
+
+    <% if (error) { %>
+      <div class="alert alert-error"><%= error %></div>
+    <% } %>
+
+    <form action="/auth/register" method="POST">
+      <div class="field">
+        <label for="username">Display Name</label>
+        <input type="text" id="username" name="username"
+               value="<%= values.username || '' %>"
+               placeholder="CoolUser42" required maxlength="30" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email"
+               value="<%= values.email || '' %>"
+               placeholder="you@example.com" required autocomplete="email">
+      </div>
+      <div class="field">
+        <label for="password">Password <span class="hint">(min 6 chars)</span></label>
+        <input type="password" id="password" name="password"
+               placeholder="••••••••" required minlength="6" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="confirm">Confirm Password</label>
+        <input type="password" id="confirm" name="confirm"
+               placeholder="••••••••" required autocomplete="new-password">
+      </div>
+      <button type="submit" class="btn-primary">Create Account</button>
+    </form>
+
+    <div class="auth-links">
+      Already have an account? <a href="/auth/login">Sign in</a>
+    </div>
+  </div>
+</body>
+</html>

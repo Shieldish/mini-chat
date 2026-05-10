@@ -1,0 +1,68 @@
+services:
+  # ── Node app ──────────────────────────────────────
+  app:
+    build: .
+    container_name: minichat_app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://minichat:minichat@postgres:5432/minichat
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      SMTP_HOST: mailhog
+      SMTP_PORT: "1025"
+    volumes:
+      - uploads:/app/public/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "npx prisma migrate deploy && node server.js"
+
+  # ── PostgreSQL ────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: minichat_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     minichat
+      POSTGRES_PASSWORD: minichat
+      POSTGRES_DB:       minichat
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U minichat"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Redis ─────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: minichat_redis
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── Mailhog (dev SMTP + web UI) ───────────────────
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: minichat_mailhog
+    restart: unless-stopped
+    ports:
+      - "9025:8025"   # Web UI  →  http://localhost:9025
+      # port 1025 is internal only
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
